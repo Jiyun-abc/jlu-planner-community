@@ -42,6 +42,8 @@ const Planner = (() => {
   function conflict(c,selected){
     return overlaps(c,selected).next().value||null
   }
+  const key=value=>String(value??'').normalize('NFKC').replace(/\s+/g,'').toLowerCase()
+  const sameCode=(a,b)=>!!key(a.code)&&key(a.code)===key(b.code)
   function reason(c,selected){
     if(!c.slots.length||c.issue)return c.issue||'时间待核实'
     const hits=new Map()
@@ -51,11 +53,16 @@ const Planner = (() => {
       if(prev)prev.weeks=unique([...prev.weeks,...hit.weeks])
       else hits.set(key,hit)
     }
-    return [...hits.values()].map(hit=>'时间冲突 · '+hit.name+' / '+timing(hit)+' '+clockRange(hit.start,hit.end)).join('\n')
+    const duplicate=selected.find(x=>x.id!==c.id&&(sameCode(x,c)||
+      (x.source||c.source)&&(!key(x.code)||!key(c.code))&&key(x.name)&&key(x.name)===key(c.name)))
+    const message=duplicate?'该课程已在课表中 · '+duplicate.name+'，请先移出原教学班':''
+    const conflicts=[...hits.values()].map(hit=>'时间冲突 · '+hit.name+' / '+timing(hit)+' '+clockRange(hit.start,hit.end)).join('\n')
+    return [conflicts,message].filter(Boolean).join('\n')
   }
-  function reconcile(old,courses){
-    const kept=[], dropped=[],changed=[]
+  function reconcile(old,courses,fixed=[]){
+    const kept=[...fixed], dropped=[],changed=[]
     for(const id of old?.ids||[]){
+      if(old.courses.some(c=>c.id===id&&c.source)||fixed.some(c=>c.id===id))continue
       const prev=old.courses.find(c=>c.id===id)
       const c=courses.find(c=>c.id===id)
       const why=!c?'已不在课程库':c.name!==prev.name||c.code!==prev.code?'课程标识变化':reason(c,kept)
@@ -67,6 +74,6 @@ const Planner = (() => {
     }
     return {ids:kept.map(c=>c.id),changed,dropped}
   }
-  return {days,weekCount,periods,clockRange,ranges,weeksText,timing,at,conflict,reason,reconcile}
+  return {key,sameCode,days,weekCount,periods,clockRange,ranges,weeksText,timing,at,conflict,reason,reconcile}
 })()
 if(typeof module!=='undefined')module.exports=Planner

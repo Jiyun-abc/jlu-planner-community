@@ -126,3 +126,64 @@ test('仅保留学校链接中的批次参数，拒绝其他来源',()=>{
     assert.throws(()=>cleanURL(url))
   }
 })
+
+test('收藏按教学班和批次隔离，重复收藏、取消及排课互不干扰',t=>{
+  const db=new Store(':memory:')
+  t.after(()=>db.db.close())
+  const [a,,b,,unknown]=classes
+  const other={...a,id:'different',section:'02'}
+  const courses=[a,other,b,unknown]
+  db.save({batch:'one',courses},'第一批')
+  db.save({batch:'two',courses},'第二批')
+  db.update('one',19,[a.id])
+  db.db.exec("UPDATE plans SET snapshot=json_remove(snapshot,'$.favorites')")
+  assert.deepEqual(db.get('one').favorites,[])
+  for(const c of courses)db.setFavorite('one',c.id,true)
+  assert.deepEqual(db.setFavorite('one',a.id,true),courses.map(c=>c.id))
+  assert.deepEqual(db.get('two').favorites,[])
+  assert.deepEqual(db.get('one').ids,[a.id])
+  assert.equal(db.get('one').week,19)
+  assert.throws(()=>db.update('one',19,[a.id,b.id]),/时间冲突/)
+  assert.throws(()=>db.setFavorite('one','missing',true))
+  assert.throws(()=>db.setFavorite('one',a.id,'yes'))
+  assert.throws(()=>db.setFavorite('absent',a.id,true))
+  db.setFavorite('one',a.id,false)
+  assert.deepEqual(db.get('one').ids,[a.id])
+  db.update('one',1,[])
+  assert.deepEqual(db.get('one').favorites,[other.id,b.id,unknown.id])
+})
+test('重新采集预览不改收藏，同一教学班保留，重用编号或下架的班提示移除',t=>{
+  const db=new Store(':memory:')
+  t.after(()=>db.db.close())
+  const [a,b,c]=classes
+  db.save({batch:'t',courses:[a,b,c]},'重新采集')
+  for(const item of [a,b,c])db.setFavorite('t',item.id,true)
+  const next={batch:'t',courses:[{...a,id:'new-a',teacher:'更新'},{...b,name:'其他课'}]}
+  const preview=db.preview(next)
+  assert.equal(preview.favoriteCount,1)
+  assert.equal(preview.lostFavorites.length,2)
+  assert.deepEqual(db.get('t').favorites,[a.id,b.id,c.id])
+  assert.deepEqual(db.save(next,'更新').favorites,['new-a'])
+  db.confirm('t',{kind:'catalog',id:'new-a'})
+  assert.deepEqual(db.confirm('t',{kind:'remove',id:'new-a'}).plan.favorites,['new-a'])
+})
+test('手动课程收藏随关联批次迁移，独立补录删除后无残留',t=>{
+  const db=new Store(':memory:')
+  t.after(()=>db.db.close())
+  const input={kind:'manual',name:'样例补录',code:'DEMO',section:'01',times:[{day:7,start:2,end:3,text:'1-6'}]}
+  const local=db.confirm(null,input).plan
+  db.setFavorite(local.batch,local.ids[0],true)
+  const plan=db.save({batch:'school',courses:[]},'关联',local.batch)
+  assert.deepEqual(plan.favorites,local.ids)
+  assert.deepEqual(db.confirm('school',{kind:'remove',id:local.ids[0]}).plan.favorites,[])
+})
+
+test('无课号的手动补录关联到正式班号时收藏和排课一起保留',t=>{
+  const db=new Store(':memory:')
+  t.after(()=>db.db.close())
+  const local=db.confirm(null,{kind:'manual',name:classes[0].name,times:[{day:1,start:1,end:2,text:'1-19单'}]}).plan
+  db.setFavorite(local.batch,local.ids[0],true)
+  const linked=db.save({batch:'school',courses:[classes[0]]},'关联',local.batch)
+  assert.deepEqual(linked.favorites,[classes[0].id])
+  assert.deepEqual(linked.favorites,linked.ids)
+})

@@ -29,3 +29,14 @@
 !/tests/run.cjs
 !/tests/ui.cjs
 !/tests/weeks.cjs
+!/src/enrolled.cjs
+!/src/read-selected.cjs
+!/tests/enrolled.test.cjs
+!/tests/enrolled-ui.cjs
+!/src/updates.cjs
+!/src/update-service.cjs
+!/src/update-ui.js
+!/src/extract.ps1
+!/src/swap.ps1
+!/tests/update.test.cjs
+!/tests/update-ui.cjs

@@ -6,12 +6,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>吉课 · 虚拟排课</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="core.js"></script><script defer src="ui.js"></script>
+  <script defer src="core.js"></script><script defer src="ui.js"></script><script defer src="update-ui.js"></script>
 </head>
 <body>
 <svg class="sprites" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.6 7.4M3 5v6h6M12 7v5l3 2"/></symbol>
 <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 17a5 5 0 0 1-.5-10 7 7 0 0 1 13 2 4.5 4.5 0 0 1 .5 8M12 12v10m-4-4 4 4 4-4"/></symbol>
-<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.94 6 6.62.96-4.78 4.66 1.13 6.58L12 17.6l-5.91 3.1 1.13-6.58-4.78-4.66 6.62-.96Z"/></symbol>
+<symbol id="i-search"  viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
 <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
@@ -22,7 +24,9 @@
   <select id="plans" aria-label="切换学期"></select>
   <div class="space"></div>
   <span id="saved"></span>
-  <button id="sync" class="primary"><svg><use href="#i-cloud"/></svg>采集课程</button>
+  <button id="versions"><svg><use href="#i-history"/></svg>更新日志</button>
+  <button id="enroll"><svg><use href="#i-plus"/></svg>添加已选课程</button>
+  <button id="sync"  class="primary"><svg><use href="#i-cloud"/></svg>采集课程</button>
 </header>
 <main>
   <section class="schedule">
@@ -40,7 +44,7 @@
     <footer><span id="hint">点击任一节次查看候选课程</span><div class="space"></div>仅本机模拟，不会向学校提交</footer>
   </section>
   <aside>
-    <div class="tabs"><button id="all">候选课程</button><button id="mine">已排课程</button></div>
+    <div class="tabs"><button id="all">候选课程</button><button id="mine">已排课程</button><button id="favorites">我的收藏</button></div>
     <div class="filters">
       <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="搜索课程、教师、课程号" aria-label="搜索课程"></label>
       <div class="row"><select id="category" aria-label="课程类别"></select><label id="available"><input type="checkbox" id="free">只看可加入</label></div>
@@ -58,6 +62,70 @@
   <div id="preview"></div>
   <div id="last"></div>
 </dialog>
-<div id="toast" role="status"></div>
+<dialog id="enrollment" aria-labelledby="enrollTitle">
+  <div class="row"><h2 id="enrollTitle">添加已选课程</h2><button id="dismiss" aria-label="关闭"><svg><use href="#i-x"/></svg></button></div>
+  <div class="tabs" id="methods">
+    <button data-mode="school">从官网读取</button>
+    <button data-mode="catalog">从课程库确认</button>
+    <button data-mode="manual">手动补录</button>
+  </div>
+  <section id="schoolPane">
+    <p>在学校窗口登录并进入当前选课批次。读取“已选课程”后先核对预览，确认仅更新本地课表。</p>
+    <label>选课链接<input type="url" id="schoolLink" placeholder="留空打开选课系统首页" spellcheck="false"></label>
+    <div class="actions">
+      <button id="launchSchool">打开学校窗口</button><button id="backSchool">返回学校窗口</button>
+      <button class="primary" id="readSchool">读取已选课程</button>
+    </div>
+    <div id="schoolPreview"></div>
+  </section>
+  <section id="catalogPane" hidden>
+    <p>选择已确定的教学班。已排班会直接标记为已选，保留所属类别和学分。</p>
+    <input type="search" id="findClass" aria-label="检索课程库" placeholder="搜索课程、教师、课程号或班号">
+    <div id="classOptions"></div>
+  </section>
+  <form id="manualPane" hidden>
+    <p>填写完整的周次和节次。若同一门课在不同周换时间，请添加多个时段。</p>
+    <div class="fields">
+      <label>课程名称（必填）<input id="courseName" maxlength="100" required></label>
+      <label>授课教师<input id="instructor" maxlength="100" placeholder="选填"></label>
+      <label>学分<input id="credits" type="number" min="0" max="100" step="0.01" placeholder="选填"></label>
+      <label>课程号<input id="courseCode" maxlength="100" placeholder="建议填写，便于去重"></label>
+      <label>班号<input id="classNo" maxlength="100" placeholder="选填"></label>
+    </div>
+    <div class="row"><b>上课时段</b><button type="button" id="moreTime">＋ 添加时段</button></div>
+    <div id="meetings"></div>
+    <small>可输入 1-16、1-19单、2-18双 或 1-4,8,12-16。周次范围为 1 至 19。</small>
+    <div class="actions"><button class="primary" id="saveClass" type="submit">确认添加</button></div>
+  </form>
+  <div id="enrollMessage" role="status"></div>
+</dialog>
+<dialog id="removeFixed">
+  <h2>移出已选课程</h2><p id="removeText"></p>
+  <div class="actions"><button id="keepFixed">取消</button><button id="dropFixed">确认移出</button></div>
+</dialog>
+<dialog id="history" aria-labelledby="historyTitle">
+  <div class="row"><h2 id="historyTitle">更新日志</h2><button id="historyClose" aria-label="关闭更新日志"><svg><use href="#i-x"/></svg></button></div>
+  <div class="versionStrip">
+    <div><b id="currentVersion"></b><small id="checkResult" role="status"></small></div>
+    <button id="checkNow" class="primary">检查更新</button>
+  </div>
+  <div class="row preference">
+    <label><input type="checkbox" id="muteSetting">不再提醒</label>
+    <button class="link" id="releaseLink">GitHub 发布页 ↗</button>
+  </div>
+  <section id="historyEntries" aria-label="历次版本"></section>
+</dialog>
+<dialog id="upgrade" aria-labelledby="upgradeTitle">
+  <div class="row"><h2 id="upgradeTitle">发现新版本</h2><span class="versionBadge">正式版</span></div>
+  <p id="versionPair"></p>
+  <div id="releaseNotes"></div>
+  <p id="upgradeHint"></p>
+  <progress id="downloadBar" max="100" hidden></progress>
+  <div id="updateStatus" role="status"></div>
+  <label class="reminder"><input type="checkbox" id="mutePrompt">不再提醒</label>
+  <small>勾选后，今后版本也不再自动弹窗。可在「更新日志」中恢复。</small>
+  <div class="actions"><button id="later">暂不更新</button><button id="upgradeNow" class="primary"></button></div>
+</dialog>
+<div id="toast"   role="status"></div>
 </body>
 </html>

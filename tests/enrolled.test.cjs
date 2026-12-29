@@ -1,0 +1,111 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {Store}=require('../src/store.cjs')
+const {parseTimes}=require('../src/read-selected.cjs')
+const {at,reason}=require('../src/core.js')
+const {normalize,decode}=require('../src/normalize.cjs')
+function course(id,raw,meta={}){
+  return decode({id,name:id,code:'code-'+id,section:'01',group:'推荐课程',credit:2,raw,times:parseTimes(raw),...meta})
+}
+const a=course('样例甲','1-15周 星期二 第3节-第4节 教室甲,11-15周 星期四 第3节-第4节 教室乙')
+const b=course('样例乙','1-16周 星期六 第1节-第2节 场馆甲')
+const z=course('样例丙','1-3周 星期一 第2节-第3节,16周 星期六 第2节-第3节')
+const input={kind:'manual',name:'手动课',times:[{day:6,start:1,end:2,text:'1-19单'}]}
+function setup(t){
+  const store=new Store(':memory:')
+  t.after(()=>store.db.close())
+  store.save({batch:'t',courses:[a,z],stats:[]},'样例')
+  store.update('t',1,[a.id])
+  return store
+}
+test('官网时间文本多时段、单双周与第12节，坏时段不能部分导入',()=>{
+  assert.equal(a.slots.length,2)
+  assert.deepEqual(a.slots[1].weeks,[11,12,13,14,15])
+  assert.deepEqual(course('测试','1-19周(单) 星期日 第12节-第12节').slots[0].weeks,[1,3,5,7,9,11,13,15,17,19])
+  assert.deepEqual(course('测试','1,3,5周 星期六 第1节-第2节').slots[0].weeks,[1,3,5])
+  for(const bad of ['20周 星期一 第1节-第2节','1周 星期六 未知','待定','1周 星期一 第1节-第13节'])
+    assert.ok(course('测试','1-2周 星期一 第1节-第2节,'+bad).issue)
+})
+test('原班合并、多个原类别保留、重复读取幂等、官网缺失待核对、刷新后仍占位',t=>{
+  const db=setup(t)
+  db.save({batch:'t',courses:[{...a,groups:['推荐课程','美育类课程']},z]},'样例')
+  const official=[{...a,id:'另一个标识',section:'1'},b]
+  const preview=db.previewSelected('t',official)
+  assert.deepEqual(preview.items.map(i=>i.action),['已排转为已选','新增已选'])
+  assert.equal(db.get('t').ids.length,1)
+  const plan=db.applySelected(preview)
+  assert.equal(plan.courses.length,3)
+  assert.deepEqual(plan.courses[0].groups,['推荐课程','美育类课程'])
+  assert.deepEqual(plan.ids,[a.id,b.id])
+  assert.equal(db.previewSelected('t',official).changed,false)
+  assert.throws(()=>db.update('t',1,[a.id]),/单独确认/)
+  assert.throws(()=>db.update('t',1,[a.id,b.id,z.id]),/时间冲突/)
+  assert.match(reason(z,[b]),/时间冲突.*16周/)
+  const absent=db.applySelected(db.previewSelected('t',[a]))
+  assert.match(absent.courses.find(c=>c.id===b.id).review,/未返回/)
+  db.save({batch:'t',courses:[z]},'更新')
+  const result=db.save({batch:'t',courses:[{...b,id:'另一标识'},z]},'再更新')
+  assert.equal(result.courses.length,3)
+  assert.equal(result.ids.length,2)
+  assert.ok(result.ids.includes('另一标识'))
+  assert.equal(db.save({batch:'u',courses:[a]},'新批次').ids.length,0)
+})
+test('手动补录、重复、编辑、仅第19周冲突、移除和持久化',t=>{
+  const db=setup(t)
+  const plan=db.confirm('t',input).plan,id=plan.ids.at(-1)
+  assert.throws(()=>db.confirm('t',input),/重复添加/)
+  assert.throws(()=>db.confirm('t',{...input,name:'另一门',times:[{day:6,start:2,end:3,text:'19'}]}),/时间冲突.*19周/)
+  assert.throws(()=>db.confirm('t',{...input,editId:id,times:[{day:2,start:3,end:4,text:'1-5'}]}),/时间冲突/)
+  const edited=db.confirm('t',{...input,editId:id,times:[{day:7,start:4,end:5,text:'1-18双'}]}).plan
+  assert.equal(edited.ids.length,2)
+  assert.ok(at(edited.courses.find(c=>c.id===id),18,7,4))
+  assert.deepEqual(db.confirm('t',{kind:'remove',id}).plan.ids,[a.id])
+})
+test('课程库转已选，官网调整与已排班冲突时保留原班，禁止跨预览覆盖',t=>{
+  const db=setup(t)
+  db.confirm('t',{kind:'catalog',id:a.id})
+  assert.throws(()=>db.confirm('t',{kind:'catalog',id:a.id}),/重复添加/)
+  const draft=db.previewSelected('t',[a,b])
+  db.previewWeek('t',2)
+  assert.throws(()=>db.applySelected(draft),/课表已变化/)
+  db.applySelected(db.previewSelected('t',[a,b]))
+  const changed=db.previewSelected('t',[a,{...b,slots:a.slots}])
+  assert.match(changed.items[1].error,/时间冲突/)
+  const old=db.applySelected(changed).courses.find(c=>c.id===b.id)
+  assert.deepEqual(old.slots,b.slots)
+  assert.ok(old.review)
+  assert.throws(()=>db.confirm('t',{...input,code:a.code,section:'02'}),/该课程已在课表中/)
+  const removed=db.confirm('t',{kind:'remove',id:a.id}).plan
+  assert.ok(removed.courses.some(c=>c.id===a.id&&!c.source))
+})
+test('未采集前可补录，关联首个批次，课号班号合并并保留已选时间',t=>{
+  const db=setup(t)
+  const local=db.confirm(null,{...input,name:b.name,code:b.code,section:b.section}).plan
+  assert.throws(()=>db.preview({batch:'t',courses:[a]},local.batch),/批次已存在/)
+  const plan=db.save({batch:'new',courses:[b]},'首批',local.batch)
+  assert.equal(db.get(local.batch),null)
+  assert.equal(plan.courses.length,1)
+  assert.equal(plan.courses[0].source,'manual')
+  assert.ok(plan.courses[0].catalogReview)
+  assert.ok(at(plan.courses[0],19,6,1))
+})
+
+test('五类交叉列表使用不同标识时，同一课号班号和相同时段只归档一次',()=>{
+  const rows=['推荐课程','通识教育核心课','通识教育非核心课','美育类课程','思政选择性必修课'].map((group,i)=>({
+    group,name:'交叉课',code:'DEMO',section:'01',id:'cross'+i,times:parseTimes('1-2周 星期六 第1节-第2节')
+  }))
+  const result=normalize({rows})
+  assert.equal(result.courses.length,1)
+  assert.equal(result.courses[0].groups.length,5)
+})
+
+test('课程库缺少时间时可手动补齐，按原类别展示且不重复',t=>{
+  const db=setup(t)
+  const missing=course('无时间','')
+  db.save({batch:'t',courses:[a,missing]},'测试')
+  const plan=db.confirm('t',{...input,name:missing.name,section:missing.section,code:missing.code}).plan
+  assert.equal(plan.courses.length,2)
+  assert.equal(plan.courses[1].source,'manual')
+  assert.equal(plan.courses[1].groups[0],'推荐课程')
+  assert.equal(plan.courses[1].slots.length,1)
+})

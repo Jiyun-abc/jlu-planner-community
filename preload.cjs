@@ -1,6 +1,6 @@
 const {contextBridge,ipcRenderer}=require('electron')
 const api={}
-for(const name of ['state','previewWeek','edit','open','focus','collect','cancel','apply']){
+for(const name of ['updateInfo','checkUpdates','muteUpdates','installUpdate','cancelUpdate','releasePage','state','previewWeek','setFavorite','edit','confirmClass','readSelected','applySelected','open','focus','collect','cancel','apply']){
   api[name]=async(...args)=>{
     const result=await ipcRenderer.invoke(name,...args)
     if(result.error)throw Error(result.error)
@@ -8,4 +8,5 @@ for(const name of ['state','previewWeek','edit','open','focus','collect','cancel
   }
 }
 api.progress=fn=>ipcRenderer.on('progress',(_,msg)=>fn(msg))
+api.updateProgress=fn=>ipcRenderer.on('update-progress',(_,step)=>fn(step))
 contextBridge.exposeInMainWorld('desktop',api)

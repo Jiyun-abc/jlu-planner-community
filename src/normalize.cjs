@@ -35,13 +35,18 @@ function decode(row){
 }
 function normalize(snapshot){
   const {rows,...meta}=snapshot
-  const courses=new Map()
+  const courses=new Map(),bySection=new Map()
   for(const row of rows){
-    const next=decode(row),prev=courses.get(row.id)
-    if(!prev)courses.set(row.id,next)
+    const next=decode(row)
+    const section=next.code&&next.section&&JSON.stringify([next.code,next.section,next.name])
+    const prev=courses.get(row.id)||(section&&bySection.get(section))
+    if(!prev){
+      courses.set(row.id,next)
+      if(section)bySection.set(section,next)
+    }
     else {
       if(prev.name!==next.name||prev.code!==next.code||JSON.stringify(prev.slots)!==JSON.stringify(next.slots))throw Error('同一教学班在多个分类的记录不一致：'+next.name)
-      prev.groups.push(row.group)
+      if(!prev.groups.includes(row.group))prev.groups.push(row.group)
     }
   }
   const terms=[...new Set(rows.map(r=>r.term).filter(Boolean))]
