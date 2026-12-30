@@ -1,6 +1,14 @@
 # 吉课更新日志
 
-公开发行版本为 [v1.4.0](https://github.com/Jiyun-abc/jlu-planner-community/releases/tag/v1.4.0) 和 [v1.1.0](https://github.com/Jiyun-abc/jlu-planner-community/releases/tag/v1.1.0)。其余条目记录本地迭代。
+公开发行版本为 [v1.5.0](https://github.com/Jiyun-abc/jlu-planner-community/releases/tag/v1.5.0)、[v1.4.0](https://github.com/Jiyun-abc/jlu-planner-community/releases/tag/v1.4.0) 和 [v1.1.0](https://github.com/Jiyun-abc/jlu-planner-community/releases/tag/v1.1.0)。其余条目记录本地迭代。
+
+## v1.5.0 · 课表导入导出与命名
+
+- 通过「课表管理」随时命名课表。顶部和下拉列表在代号后显示名称，留空可恢复只显示代号。
+- 将当前课程库、排课、已选标记、收藏和周次导出为 .jike 文件，便于迁移或保留多个排课方案。
+- 导入前检查文件和全学期冲突，确认后新建独立可编辑副本。「我的课表」与「导入的课表」分组显示。
+- 导入副本可继续补录、排课、收藏和再次导出。重名或重复导入不会覆盖既有课表。无效文件、缺少课程引用或已排班冲突时停止导入。
+- v1.4.0 用户可在「更新日志」中检查更新。升级沿用已有课表、已选标记、收藏与周次。v1.1.0 用户需手动下载新版。
 
 ## v1.4.0 · 自动检查更新与内置日志
 

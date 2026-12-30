@@ -1,0 +1,101 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {Store}=require('../src/store.cjs')
+const {normalize}=require('../src/normalize.cjs')
+const {data}=require('./fixture.cjs')
+const {planFiles}=require('../src/plan-files.cjs')
+const batch='sample-collection-xyz'
+function sample(t){
+  const db=new Store(':memory:')
+  t.after(()=>db.db.close())
+  const snap=normalize({batch,address:'https://example.org/demo',rows:data,stats:data.map(c=>({group:c.group}))})
+  db.save(snap,'方案 A')
+  db.update(batch,8,['demo0','demo1'])
+  db.confirm(batch,{kind:'catalog',id:'demo0'})
+  db.confirm(batch,{kind:'manual',name:'任选课',times:[{day:6,start:1,end:2,text:'1-16',room:'甲'}]})
+  db.setFavorite(batch,'demo2',true)
+  db.setFavorite(batch,'demo4',true)
+  return {db,snap}
+}
+test('跨版本名称兼容、改名、更新批次与本地课表关联',t=>{
+  const {db,snap}=sample(t)
+  const code=db.list()[0].code
+  assert.equal(db.list()[0].name,'方案 A')
+  db.db.prepare("UPDATE plans SET label=?,snapshot=json_remove(snapshot,'$.named')").run(code)
+  assert.equal(db.list()[0].name,'')
+  db.rename(batch,' 新方案 ')
+  assert.equal(db.preview(snap).label,'新方案')
+  db.save(snap,db.preview(snap).label)
+  assert.equal(db.list()[0].name,'新方案')
+  assert.equal(db.list()[0].code,code)
+  assert.throws(()=>db.rename(batch,'a'.repeat(61)))
+  const {plan}=db.confirm(null,{kind:'manual',name:'本地课',times:[{day:6,start:1,end:2,text:'1-9'}]})
+  db.rename(plan.batch,'本地方案')
+  assert.equal(db.preview({...snap,batch:'another'},plan.batch).label,'本地方案')
+})
+test('导出字段限制、原表和两个副本隔离、跨周与缺少时段的收藏保留',t=>{
+  const {db}=sample(t)
+  const before=db.raw(batch),s=db.exportPlan(batch)
+  for(const secret of ['demo0','example.org',batch,'schoolId','local:','address','updated'])assert(!s.includes(secret))
+  const {raw,summary}=db.previewImport(s)
+  assert.equal(summary.count,6)
+  assert.equal(summary.selected,3)
+  assert.equal(summary.confirmed,2)
+  assert.equal(summary.favorites,2)
+  assert.equal(summary.week,8)
+  assert.equal(db.list().length,1)
+  const copy=db.importPlan(raw,'方案 B')
+  const second=db.importPlan(db.previewImport(s).raw,'方案 B')
+  assert.notEqual(copy.batch,second.batch)
+  assert.throws(()=>db.importPlan(raw,'再导入'))
+  assert.equal(db.list().length,3)
+  assert.equal(copy.address,'')
+  assert.equal(copy.courses.find(c=>c.id===copy.favorites[1]).slots.length,0)
+  assert.throws(()=>db.update(copy.batch,1,[...copy.ids,copy.favorites[0]]),/时间冲突.*19周/)
+  db.confirm(copy.batch,{kind:'remove',id:raw.confirmed[1].id})
+  db.setFavorite(copy.batch,copy.favorites[0],false)
+  const again=db.previewImport(db.exportPlan(copy.batch)).summary
+  assert.equal(again.confirmed,1)
+  assert.equal(again.favorites,1)
+  assert.deepEqual(db.get(second.batch),second)
+  assert.deepEqual(db.raw(batch),before)
+  assert.throws(()=>db.preview({...raw,batch:copy.batch}),/学校批次/)
+})
+test('文件损坏、超限、重复、引用缺失、时段错误和仅第19周冲突均不写入',t=>{
+  const {db}=sample(t)
+  const before=db.raw(batch),s=db.exportPlan(batch)
+  for(const mutate of [
+    x=>x.version++,x=>x.format='x',x=>x.week=20,x=>x.ids.push(x.ids[0]),x=>x.favorites.push('c8888'),
+    x=>x.courses[0].slots[0].weeks=[0],x=>x.courses[0].slots[0].day=8,x=>x.courses[0].slots[0].end=13,
+    x=>x.courses[0].slots.push(x.courses[0].slots[0]),x=>x.confirmed[1].source='unknown',
+    x=>x.confirmed[0].name='课程不匹配',x=>x.ids.pop(),x=>x.courses[2].id=x.courses[0].id,
+    x=>x.ids.push(x.courses[4].id)
+  ]){
+    const copy=JSON.parse(s);mutate(copy)
+    assert.throws(()=>db.previewImport(JSON.stringify(copy)),String(mutate))
+  }
+  const conflict=JSON.parse(s)
+  conflict.ids.push(conflict.courses[2].id)
+  assert.throws(()=>db.previewImport(JSON.stringify(conflict)),/时间冲突.*19周/)
+  assert.throws(()=>db.previewImport('{'))
+  assert.throws(()=>db.previewImport(' '.repeat(8*1024*1024+1)),/8 MB/)
+  assert.deepEqual(db.raw(batch),before)
+  assert.equal(db.list().length,1)
+})
+test('只保存允许的字段，取消系统文件选择不写入',async t=>{
+  const {db}=sample(t)
+  const data=JSON.parse(db.exportPlan(batch))
+  data.batch=batch;data.offline=true;data.address='https://example.org'
+  data.courses[1].source='manual'
+  const {raw}=db.previewImport(JSON.stringify(data))
+  assert.notEqual(raw.batch,batch)
+  assert.equal(raw.offline,undefined)
+  assert.equal(raw.address,'')
+  assert.equal(raw.courses[1].source,undefined)
+  const cancel=async()=>({canceled:true})
+  const files=planFiles({showSaveDialog:cancel,showOpenDialog:cancel},null,db)
+  assert.equal(await files.exportPlan(batch),false)
+  assert.equal(await files.previewImport(),null)
+  assert.throws(()=>files.importPlan(raw.batch,'无效'))
+  assert.equal(db.list().length,1)
+})

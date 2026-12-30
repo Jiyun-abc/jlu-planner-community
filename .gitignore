@@ -40,3 +40,7 @@
 !/src/swap.ps1
 !/tests/update.test.cjs
 !/tests/update-ui.cjs
+!/src/transfer.cjs
+!/src/plan-files.cjs
+!/tests/transfer.test.cjs
+!/tests/transfer-ui.cjs

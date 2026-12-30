@@ -1,6 +1,7 @@
 const {contextBridge,ipcRenderer}=require('electron')
 const api={}
-for(const name of ['updateInfo','checkUpdates','muteUpdates','installUpdate','cancelUpdate','releasePage','state','previewWeek','setFavorite','edit','confirmClass','readSelected','applySelected','open','focus','collect','cancel','apply']){
+for(const name of ['updateInfo','checkUpdates','muteUpdates','installUpdate','cancelUpdate','releasePage',
+  'renamePlan','exportPlan','previewImport','cancelImport','importPlan','state','previewWeek','setFavorite','edit','confirmClass','readSelected','applySelected','open','focus','collect','cancel','apply']){
   api[name]=async(...args)=>{
     const result=await ipcRenderer.invoke(name,...args)
     if(result.error)throw Error(result.error)

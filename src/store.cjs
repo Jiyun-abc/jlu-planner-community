@@ -1,6 +1,7 @@
 const {DatabaseSync}=require('node:sqlite')
 const {reconcile,reason,weekCount,key,sameCode}=require('./core.js')
 const {view,put,manual,syncSchool,rebase}=require('./enrolled.cjs')
+const {describe,nameOf,encode,parse,summary}=require('./transfer.cjs')
 const validWeek=w=>Number.isInteger(w)&&w>=1&&w<=weekCount
 function empty(batch,meta={}){
   return {batch,label:meta.term||'本地课表',term:meta.term||'',address:meta.address||'',stats:[],
@@ -40,7 +41,9 @@ class Store {
     this.db.exec('CREATE TABLE IF NOT EXISTS plans(batch TEXT PRIMARY KEY,label TEXT,snapshot TEXT,ids TEXT,week INTEGER,touched INTEGER); CREATE TABLE IF NOT EXISTS history AS SELECT * FROM plans WHERE 0;')
   }
   list(){
-    return this.db.prepare('SELECT batch,label FROM plans ORDER BY touched DESC,rowid DESC').all()
+    return this.db.prepare(`SELECT batch,label,json_extract(snapshot,'$.term') AS term,
+      json_extract(snapshot,'$.imported') AS imported,json_extract(snapshot,'$.offline') AS offline,
+      json_extract(snapshot,'$.named') AS named FROM plans ORDER BY touched DESC,rowid DESC`).all().map(describe)
   }
   raw(key){
     if(!key)return null
@@ -51,13 +54,33 @@ class Store {
     const raw=this.raw(key)
     return raw&&view(raw)
   }
+  rename(batch,value){
+    const raw=this.raw(batch)
+    if(!raw)throw Error('请选择课表')
+    return this.write({...raw,named:true,label:nameOf(value)})
+  }
+  previewImport(content){
+    const raw=parse(content)
+    validate(view(raw),raw.ids)
+    return {raw,summary:summary(raw)}
+  }
+  exportPlan(batch){
+    const content=encode(this.raw(batch))
+    this.previewImport(content)
+    return content
+  }
+  importPlan(raw,label){
+    if(!raw?.imported||!raw.batch.startsWith('import:')||this.raw(raw.batch))throw Error('请重新选择文件')
+    return this.write({...raw,label:nameOf(label)})
+  }
   target(batch,from,meta){
+    if(batch.startsWith('import:'))throw Error('导入课表不能与学校批次关联')
     const current=this.raw(batch)
     if(!from)return current
     if(current)throw Error('该批次已存在，请切换到对应课表')
     const local=this.raw(from)
     if(!local?.offline)throw Error('本地课表已关联，请刷新')
-    return {...local,batch,offline:false,address:meta.address,term:meta.term,label:meta.term||local.label}
+    return {...local,batch,offline:false,address:meta.address,term:meta.term,label:describe(local).name,named:true}
   }
   prepare(snapshot,from){
     const raw=this.target(snapshot.batch,from,snapshot),old=raw&&view(raw)
@@ -72,14 +95,15 @@ class Store {
     const added=snapshot.courses.filter(c=>!previous.has(c.id)).length
     const preview={existing:!!old,...reconcile(old,courses,confirmed),favoriteCount:favorites.length,lostFavorites:lost,added,removed:previous.size+added-snapshot.courses.length,
       missing:snapshot.courses.filter(c=>c.issue).length,total:snapshot.courses.length,
-      label:old?.label||[snapshot.term||'新学期',snapshot.batch.slice(0,6)].join(' · '),stats:snapshot.stats,
+      label:old?describe(old).name:'',code:describe(snapshot).code,stats:snapshot.stats,
       fixed:confirmed.length,review:confirmed.filter(c=>c.catalogReview).map(c=>c.name)}
     return {preview,next:{...next,label:preview.label,week:old?.week||1,ids:preview.ids}}
   }
   preview(snapshot,from){return this.prepare(snapshot,from).preview}
   save(snapshot,label,from){
     const {next}=this.prepare(snapshot,from)
-    next.label=label.trim().slice(0,60)||next.label
+    next.label=nameOf(label)
+    next.named=true
     return this.write(next,from)
   }
   write(raw,from){

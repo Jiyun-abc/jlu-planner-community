@@ -8,7 +8,7 @@ const dist=path.join(source,'dist')
 const root=path.join(dist,'吉课')
 const appFiles=[
   'main.cjs','preload.cjs','package.json','CHANGELOG.md',
-  'src/updates.cjs','src/update-service.cjs','src/update-ui.js','src/extract.ps1','src/swap.ps1',
+  'src/transfer.cjs','src/plan-files.cjs','src/updates.cjs','src/update-service.cjs','src/update-ui.js','src/extract.ps1','src/swap.ps1',
   'src/collect.cjs','src/enrolled.cjs','src/read-selected.cjs','src/core.js','src/index.html','src/mark.png',
   'src/normalize.cjs','src/school.cjs','src/store.cjs','src/style.css','src/ui.js'
 ]

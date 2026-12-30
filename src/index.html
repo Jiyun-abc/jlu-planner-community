@@ -21,7 +21,8 @@
 </svg>
 <header>
   <div class="brand"><img src="mark.png" alt="">吉课<span>虚拟排课</span></div>
-  <select id="plans" aria-label="切换学期"></select>
+  <select id="plans" aria-label="切换课表"></select>
+  <button id="managePlans" title="命名、导入或导出课表"><svg viewBox="0 0 24 24"><path d="M3 6h6l2-2h10v16H3zM3 9h18M8 14h8"/></svg>课表管理</button>
   <div class="space"></div>
   <span id="saved"></span>
   <button id="versions"><svg><use href="#i-history"/></svg>更新日志</button>
@@ -53,9 +54,42 @@
     <div id="cards"></div>
   </aside>
 </main>
+<dialog id="planManager" aria-labelledby="managerTitle">
+  <div class="row"><h2 id="managerTitle">课表管理</h2><button id="closeManager" aria-label="关闭课表管理"><svg><use href="#i-x"/></svg></button></div>
+  <section id="planHome">
+    <div id="activePlan">
+      <div class="planMeta"><span id="planKind"></span><b id="planCode"></b></div>
+      <form id="nameForm">
+        <label for="planName">课表名称</label>
+        <div class="row"><input id="planName" maxlength="60" placeholder="例如：春季方案 A（留空仅显示代号）"><button class="primary" id="saveName">保存名称</button></div>
+      </form>
+      <small id="namePreview"></small>
+      <p id="planStats"></p>
+    </div>
+    <div class="fileActions">
+      <button id="exportPlan"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>导出课表</button>
+      <button id="importPlan" class="primary"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 14v6h16v-6"/></svg>导入课表</button>
+    </div>
+    <p class="fileHint">.jike 明文文件包含课程库、排课、已选标记、收藏和周次。分享前请核对课表名称、教师和地点。文件不含登录会话、学校链接或完整批次号。</p>
+    <small>导入前可预览。每次导入都新建独立副本，不会覆盖已有课表。</small>
+  </section>
+  <section id="importReview" hidden>
+    <div class="planMeta"><span>导入的课表</span><b id="newCode"></b></div>
+    <form id="importForm">
+      <label for="importName">副本名称</label>
+      <input id="importName" maxlength="60" placeholder="可填写新的课表名称">
+      <div id="importCounts"></div>
+      <div id="importCourses"></div>
+      <p>已通过全学期冲突检查。确认后将切换到独立副本，可继续排课、补录和收藏。副本不关联学校批次。</p>
+      <div class="actions"><button type="button" id="backToPlans">取消</button><button class="primary" id="acceptImport">确认导入</button></div>
+    </form>
+  </section>
+  <div id="fileStatus" role="status"></div>
+</dialog>
 <dialog id="collect">
   <div class="row"><h2>采集课程</h2><button id="close" aria-label="关闭"><svg><use href="#i-x"/></svg></button></div>
   <p>在独立窗口登录吉林大学选课系统，进入目标批次并清除筛选。看到分类列表后，回到这里开始采集。</p>
+  <p id="importNotice" hidden>当前为导入副本。新采集的批次将存入「我的课表」。如需更新已有批次，请先切回对应课表。</p>
   <label>学校入口或本学期选课链接<input id="address" type="url" spellcheck="false" placeholder="留空打开选课系统首页"></label>
   <div class="actions"><button id="open">打开学校窗口</button><button id="focus">返回登录窗口</button><button class="primary" id="start">开始采集</button></div>
   <div id="progress" role="status"></div>

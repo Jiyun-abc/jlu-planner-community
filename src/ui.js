@@ -20,9 +20,7 @@ const inWeek=s=>s.weeks.includes(week)
 function load({list,plan:data}){
   plan=data
   week=plan?.week||1
-  $('plans').replaceChildren(...(list.length?list.map(x=>option(x.batch,x.label)):[option('','尚未采集')]))
-  $('plans').disabled=!list.length
-  if(plan)$('plans').value=plan.batch
+  showPlans(list)
   colors=plan?.stats.map(s=>s.group)||[]
   $('category').replaceChildren(option('','全部类别'),...colors.map(g=>option(g,g)),option('已选课程','已选课程'))
   slot=null;tab='all'
@@ -118,7 +116,7 @@ function cards(){
     const info=[c.teacher,c.category,c.credit!==''?c.credit+' 学分':'',c.campus].filter(Boolean)
     const lines=c.slots.map(s=>'<div class="meeting'+(inWeek(s)?' thisWeek':'')+'">'+icon('time')+'<div>'+timing(s)+'<small>'+e([clockRange(s.start,s.end),s.room].filter(Boolean).join(' · '))+'</small></div></div>').join('')
     return '<article class="tone'+Math.max(0,colors.indexOf(c.groups[0]))+(added?' added':'')+'"><div class="row"><span class="tag">'+e(c.groups.join(' / '))+'</span><span class="code">'+e(c.code)+(c.section?' · '+e(c.section)+'班':'')+'</span></div>'+
-      (c.source?'<div class="source">✓ 已选 · '+({school:'官网读取',manual:'手动补录',catalog:'课程库确认'})[c.source]+'</div>':'')+
+      (c.source?'<div class="source">✓ 已选 · '+(plan.imported?'导入记录 · ':'')+({school:'官网读取',manual:'手动补录',catalog:'课程库确认'})[c.source]+'</div>':'')+
       (c.review||c.catalogReview?'<div class="warning">待核对 · '+e([c.review,c.catalogReview].filter(Boolean).join(' · '))+'</div>':'')+
       '<div class="courseTitle"><h3>'+e(c.name)+'</h3>'+star+'</div>'+
       (msg?'<div class="warning">'+e(msg)+(c.issue&&c.raw?' · '+e(c.raw):'')+'</div>':'')+
@@ -143,7 +141,16 @@ async function change(ids){
   }catch(err){toast(err.message);return false}
   finally{saving=false}
 }
-$('plans').onchange=async()=>load(await api.state($('plans').value))
+$('plans').onchange=async()=>{
+  const batch=$('plans').value
+  $('plans').disabled=true
+  try{
+    const data=await api.state(batch)
+    await api.previewWeek(batch,data.plan.week)
+    load(data)
+  }catch(err){$('plans').value=plan?.batch||'';toast(err.message)}
+  finally{$('plans').disabled=false}
+}
 function previewWeek(w){
   if(!Number.isInteger(w)||w<1||w>weekCount||w===week)return
   week=w
@@ -213,6 +220,7 @@ function stats(data){
     data.stats.map(x=>'<tr><td>'+e(x.group)+'</td><td>'+x.pages+'</td><td>'+x.total+'</td><td>'+x.count+'</td></tr>').join('')+'</tbody></table>'
 }
 function openDialog(){
+  $('importNotice').hidden=!plan?.imported
   $('address').value=plan?.address||''
   $('last').innerHTML=plan?.updated?'<h4>上次采集 · '+new Date(plan.updated).toLocaleString('zh-CN')+'</h4>'+stats(plan)+'<p>共 '+plan.courses.length+' 个教学班，'+plan.courses.filter(c=>c.issue).length+' 个时间待核实。换学期时可粘贴新链接或清空地址从首页进入。</p>':''
   $('progress').textContent='';$('preview').innerHTML=''
@@ -246,7 +254,7 @@ $('start').onclick=async()=>{
       (p.existing?'新增 '+p.added+'，移除 '+p.removed+'，保留已排 '+p.ids.length+'。':'将建立独立档案，其他批次不变。')+'</p>'+
       (p.changed.length?'<p>已排课程有调整 · '+e(p.changed.join('、'))+'</p>':'')+
       (p.dropped.length?'<div class="warning">以下课程将移出课表<br>'+p.dropped.map(e).join('<br>')+'</div>':'')+
-      '<label>学期名称<input id="label" maxlength="60" value="'+e(p.label)+'"></label><button id="apply" class="primary">'+(p.link?'关联并保存':p.existing?'确认替换本批次':'保存新批次')+'</button>'
+      '<label>课表名称（选填） · '+e(p.code)+'<input id="label" maxlength="60" value="'+e(p.label)+'"></label><button id="apply" class="primary">'+(p.link?'关联并保存':p.existing?'确认替换本批次':'保存新批次')+'</button>'
     $('apply').onclick=async()=>{
       lock(true)
       try{load(await api.apply($('label').value));$('collect').close();toast('课程已保存在本机')}
@@ -312,7 +320,8 @@ function openEnrollment(course){
     course.slots.forEach(addTime)
   }else addTime()
   $('saveClass').textContent=course?'保存修改':'确认添加'
-  setMethod(course?'manual':'school')
+  $('methods').querySelector('[data-mode=school]').hidden=!!plan?.imported
+  setMethod(course?'manual':plan?.imported?'catalog':'school')
   enroll.showModal()
 }
 $('enroll').onclick=()=>openEnrollment()
@@ -407,4 +416,113 @@ function removeFixed(course){
     }catch(err){toast(err.message)}
     finally{$('dropFixed').disabled=false;$('removeFixed').close()}
   }
+}
+
+const manager=$('planManager')
+let currentInfo,importInfo,fileBusy=false
+function fullTitle(item){
+  return item.code+(item.name?' ｜ '+item.name:'')
+}
+function showPlans(list){
+  currentInfo=list.find(x=>x.batch===plan?.batch)
+  const select=$('plans')
+  select.replaceChildren()
+  for(const imported of [false,true]){
+    const group=document.createElement('optgroup')
+    group.label=imported?'导入的课表':'我的课表'
+    for(const item of list.filter(x=>x.imported===imported)){
+      const title=(imported&&!item.code.startsWith('导入课表 · ')?'导入 · ':'')+fullTitle(item)
+      const entry=option(item.batch,title)
+      entry.title=title
+      group.append(entry)
+    }
+    if(group.children.length)select.append(group)
+  }
+  if(!list.length)select.append(option('','尚未采集'))
+  select.disabled=!list.length
+  if(plan)select.value=plan.batch
+  select.title=select.selectedOptions[0]?.text||''
+}
+function fileStatus(message='',error=false){
+  $('fileStatus').textContent=message
+  $('fileStatus').classList.toggle('error',error)
+}
+function managerControls(){
+  const changed=currentInfo&&$('planName').value.trim()!==currentInfo.name
+  $('saveName').disabled=fileBusy||!changed
+  $('exportPlan').disabled=fileBusy||!plan||changed
+  $('exportPlan').title=changed?'请先保存名称':'导出当前课表'
+  for(const id of ['importPlan','closeManager','backToPlans','acceptImport','importName','planName'])
+    $(id).disabled=fileBusy
+  if(currentInfo)$('namePreview').textContent=fullTitle({...currentInfo,name:$('planName').value.trim()})
+}
+function managerHome(){
+  $('managerTitle').textContent='课表管理'
+  $('planHome').hidden=false
+  $('importReview').hidden=true
+  $('activePlan').hidden=!plan
+  if(plan){
+    $('planName').value=currentInfo.name
+    $('planCode').textContent=currentInfo.code
+    $('planKind').textContent=plan.imported?'导入的课表':'我的课表'
+    $('planStats').textContent='第 '+week+' 周 · 已排 '+plan.ids.length+' 个班 · 已选 '+plan.courses.filter(c=>c.source).length+' · 收藏 '+plan.favorites.length
+  }
+  fileStatus()
+  managerControls()
+}
+async function fileAction(action){
+  if(fileBusy)return
+  fileBusy=true
+  fileStatus()
+  managerControls()
+  try{await action()}
+  catch(err){fileStatus(err.message,true)}
+  finally{fileBusy=false;managerControls()}
+}
+$('managePlans').onclick=()=>{
+  if(saving||enrollBusy||busy||$('plans').disabled&&plan)return toast('请稍后再试')
+  managerHome()
+  manager.showModal()
+}
+manager.oncancel=ev=>{if(fileBusy)ev.preventDefault()}
+manager.onclose=()=>{importInfo=null;api.cancelImport()}
+$('closeManager').onclick=()=>manager.close()
+$('planName').oninput=()=>{fileStatus();managerControls()}
+$('nameForm').onsubmit=ev=>{
+  ev.preventDefault()
+  fileAction(async()=>{
+    const result=await api.renamePlan(plan.batch,$('planName').value)
+    plan.label=result.plan.label
+    showPlans(result.list)
+    managerHome()
+    fileStatus('名称已保存')
+  })
+}
+$('exportPlan').onclick=()=>fileAction(async()=>{
+  if(await api.exportPlan(plan.batch))fileStatus('已导出当前课表')
+})
+$('importPlan').onclick=()=>fileAction(async()=>{
+  const data=await api.previewImport()
+  if(!data)return
+  importInfo=data
+  $('managerTitle').textContent='导入预览'
+  $('planHome').hidden=true
+  $('importReview').hidden=false
+  $('newCode').textContent=data.code
+  $('importName').value=data.name
+  $('importCounts').textContent='第 '+data.week+' 周 · 共 '+data.count+' 个班 · 已排 '+data.selected+' · 已选 '+data.confirmed+' · 收藏 '+data.favorites
+  $('importCourses').textContent=data.names.join('、')||'暂无已排课程'
+})
+$('backToPlans').onclick=()=>fileAction(async()=>{
+  await api.cancelImport()
+  importInfo=null
+  managerHome()
+})
+$('importForm').onsubmit=ev=>{
+  ev.preventDefault()
+  fileAction(async()=>{
+    load(await api.importPlan(importInfo.batch,$('importName').value))
+    manager.close()
+    toast('已保存到「导入的课表」，原课表不变')
+  })
 }

@@ -1,6 +1,7 @@
 const {app,BrowserWindow,ipcMain,dialog,Menu,shell}=require('electron')
 const path=require('node:path')
 const {createUpdates}=require('./src/update-service.cjs')
+const {planFiles}=require('./src/plan-files.cjs')
 const {Store}=require('./src/store.cjs')
 const {openSchool}=require('./src/school.cjs')
 const {collect}=require('./src/collect.cjs')
@@ -28,6 +29,7 @@ function start(){
   const state=key=>({list:store.list(),plan:store.get(key)})
   const handlers={
     ...createUpdates(app,shell,ui,()=>!job),
+    ...planFiles(dialog,ui,store,state),
     state,
     previewWeek:(batch,week)=>store.previewWeek(batch,week),
     setFavorite:(batch,id,enabled)=>store.setFavorite(batch,id,enabled),
@@ -38,6 +40,7 @@ function start(){
       return {...state(plan.batch),action}
     },
     readSelected:async batch=>{
+      if(store.raw(batch)?.imported)throw Error('请切换到我的课表后再读取官网')
       if(job)throw Error('正在采集')
       draft=selection=null
       job=new AbortController()
@@ -74,6 +77,7 @@ function start(){
         const snap=await collect(school,msg=>ui.webContents.send('progress',msg),job.signal)
         if(job.signal.aborted)throw Error('读取已取消')
         const from=batch&&store.get(batch)?.offline?batch:null
+        if(store.raw(batch)?.imported&&store.raw(snap.batch))throw Error('此批次已存在，请先切回我的课表再更新')
         const data=normalize(snap)
         draft={data,from}
         return {...store.preview(data,from),link:!!from}

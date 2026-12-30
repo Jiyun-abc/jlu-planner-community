@@ -201,3 +201,30 @@ aside>.tabs button{font-size:clamp(14px,1.08vw,16px);font-variant-numeric:tabula
 #updateStatus.error:not(:empty),#checkResult.error{color:var(--danger)}
 #downloadBar{accent-color:var(--teal);width:100%;height:8px}
 @media(max-width:1200px){header{gap:10px}#plans{max-width:210px}#enroll{margin-right:0}#saved{font-size:12px}}
+
+header{gap:14px}
+#plans{max-width:clamp(300px,29vw,520px);text-overflow:ellipsis}
+header>*:not(#plans):not(.space){flex-shrink:0}
+#managePlans{font-size:13px;color:var(--teal);border-color:#c8e2de;gap:5px;padding:8px 10px}
+#planManager{width:530px}
+#planManager [hidden]{display:none}
+#closeManager{padding:6px;border:0;color:var(--sub)}
+#planManager h2{flex:1}
+.planMeta{display:flex;align-items:center;gap:12px;margin:20px 0 15px;overflow-wrap:anywhere}
+.planMeta span{background:var(--mint);color:var(--teal);border-radius:6px;padding:4px 9px;font-size:13px;flex:none}
+#nameForm .row{margin:6px 0 8px}
+#nameForm input{flex:1;margin:0;padding:10px 12px}
+#planManager small{display:block;color:var(--sub);overflow-wrap:anywhere}
+#planStats{margin:14px 0}
+.fileActions{display:flex;gap:12px;padding-top:18px;border-top:1px solid var(--line);margin-top:16px}
+.fileActions button{flex:1}
+#planManager .fileHint{font-size:13px;line-height:1.7;margin-bottom:8px}
+#importCounts{color:var(--teal);font-weight:600;margin-bottom:10px}
+#importCourses{background:var(--soft);padding:12px 14px;max-height:21vh;overflow:auto;line-height:1.8;border-radius:8px;overflow-wrap:anywhere}
+#planManager .actions{justify-content:flex-end}
+#fileStatus:not(:empty){margin-top:14px;color:var(--teal);overflow-wrap:anywhere}
+#fileStatus.error:not(:empty){color:var(--danger)}
+header #enroll{margin-right:0}
+@media(max-width:1300px){header{gap:10px}#plans{max-width:370px}}
+@media(max-width:1220px){#saved{font-size:0;gap:0}}
+@media(max-width:1170px){.brand span{display:none}#plans{max-width:340px}}
